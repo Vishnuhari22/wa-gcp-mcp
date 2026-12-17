@@ -3,6 +3,8 @@
 ## Purpose
 Guide step-by-step coding of `wa-gcp-mcp` and its matching `wa-gcp-backend` registry/composer wiring. All 7 modules are already migrated to GCP on `wa-gcp-backend/main` and serve as the exact reference codebase.
 
+> **Detailed Reference Spec:** Always refer to `docs/53_TOOL_IMPLEMENTATION_PLAN.md` for the full 53-tool contract matrix (`input_schema`, `output_schema`, `subsumes`, `contained_in`, `latency_tier`, `Do NOT use for`), copy-paste `registry/catalog/<module>.json` template, and `composer/executor.py` multi-MCP URL resolver.
+
 ## Exact Build Sequence
 
 ### Step 0 — Shared Foundation (`common/` on `main`)
