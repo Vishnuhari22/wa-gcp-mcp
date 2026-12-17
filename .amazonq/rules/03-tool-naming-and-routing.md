@@ -1,46 +1,31 @@
-# Tool Naming, Overlap Prevention & Two-Stage Routing Rules
+# Tool Naming, Metadata Tuning & Registry Contract Rules
 
 ## Purpose
-Prevent LLM tool-selection hallucination across all ~53 tools exposed by the 7 Wealth Advisory modules.
+Prevent LLM tool-selection and Intent Composer overlap confusion across all **53 exposed tools** (0 tool merges) across the 7 Wealth Advisory modules.
 
-## 1. Mandatory Module Prefix Convention
-Every `@mcp.tool()` name MUST start with its module prefix:
-- `mp_*` — Meeting Prep (existing reference module)
-- `cr_*` — Client Report (`client_report`)
-- `mr_*` — Market Research (`market_research`)
-- `cia_*` — Client Impact Assessment (`client_impact`)
-- `rebal_*` — Portfolio Rebalance (`portfolio_rebalance`)
-- `mon_*` — Client Monitor (`client_monitor`)
-- `mn_*` — Morning Notes (`morning_notes`)
+## 1. Locked Tool Naming Rules (Zero Merges)
+- **Meeting Prep (Module 0 — already deployed):** Keep all 13 existing names unchanged (`get_meeting_brief`, `get_holding_trends`, `get_recent_activity`, etc.) to prevent breaking `meeting-prep-mcp-2`. Only tune its cross-module `Do NOT use for` descriptions in `registry/catalog/meeting_prep.json`.
+- **All 6 New Modules in `wa-gcp-mcp`:** Every `@mcp.tool()` MUST use its module prefix:
+  - `cr_*` — Client Report (`cr_generate_report`, `cr_get_quarter_performance_summary`, `cr_get_report_allocation_charts`, `cr_get_report_holdings_table`, `cr_get_quarter_market_commentary`, `cr_get_report_transactions`, `cr_get_retirement_planning_notes`, `cr_render_report_pdf`)
+  - `mr_*` — Market Research (`mr_run_market_research`, `mr_extract_sector_primer`, `mr_get_comps_analysis`, `mr_generate_investment_ideas`, `mr_export_research_docs`)
+  - `cia_*` — Client Impact (`cia_assess_client_impact`, `cia_scan_critical_macro_events`, `cia_analyze_event_domains`, `cia_screen_impacted_clients`, `cia_evaluate_client_impact`, `cia_draft_client_emails`)
+  - `rebal_*` — Portfolio Rebalancing (`rebal_run_rebalancing`, `rebal_analyze_portfolio_drift`, `rebal_check_ips_compliance`, `rebal_compute_risk_metrics`, `rebal_get_fund_news_sentiment`, `rebal_screen_fund_universe`, `rebal_generate_trade_proposals`, `rebal_simulate_post_trade`)
+  - `mon_*` — Client Monitor (`mon_run_client_monitor`, `mon_check_behavioural_risk`, `mon_check_cash_drag`, `mon_check_goal_proximity`, `mon_check_interaction_silence`, `mon_check_kyc_gap`, `mon_check_credit_score`, `mon_flag_client_mood_trend`, `mon_get_book_priority_board`)
+  - `mn_*` — Morning Notes (`mn_generate_morning_notes`, `mn_fetch_daily_market_movers`, `mn_summarize_daily_sector_news`, `mn_generate_daily_briefing`)
 
-## 2. Mandatory Tool Docstring Structure
-Every `@mcp.tool()` docstring MUST explicitly include:
-1. **One-line purpose** (exact output type & data source).
-2. **`Use for:`** bullet(s) describing exact advisor intent.
-3. **`Do NOT use for:`** bullet(s) pointing to the closest sibling tool in other modules.
+## 2. Mandatory 4-Part Tool Description & Schema Tuning
+Every `@mcp.tool()` MUST define:
+1. **Structured `description`:**
+   - `[MODULE | SCOPE | HORIZON]` header + 1-sentence exact purpose
+   - Exact data source (Firestore collection, `yfinance`, Perplexity, GCS)
+   - `USE THIS when:` exact advisor scenario
+   - `Do NOT use for:` explicit pointer to closest sibling tool(s) in other modules AND parent tool exclusion
+2. **Differentiating `input_schema`:** Use Pydantic `Field(description=...)` and `Literal[...]` enums for scenario-specific params (`period`, `event_id`, `scope: Literal["book","client"]`, `drift_threshold_pct`, `sector`, `investment_angle`).
+3. **Explicit `output_schema`:** Document exact `data.result` keys so `composer/executor.py` can resolve `__from:nX.data.result.<field>__` reliably.
+4. **FastMCP `ToolAnnotations`:** Set `readOnlyHint`, `idempotentHint`, and `openWorldHint` accurately on every tool.
 
-### Example (DO)
-```python
-@mcp.tool()
-async def cr_get_holdings_detail(task: str, client_id: str = "", period: str = "") -> dict:
-    """
-    Build the formal security-level holdings table (shares, cost basis, market value, weight, QTD return)
-    from Firestore `cr_holdings` for a Client Report.
-
-    Use for: Full position breakdown tables, cost basis, or security-level report sections.
-    Do NOT use for: Pre-meeting trend analysis or directional momentum (use `mp_get_holding_trends`).
-    """
-```
-
-## 3. Known Overlap Boundaries to Respect
-- **Holdings:** `cr_get_holdings_detail` = formal position table (`cr_holdings`); `mp_get_holding_trends` = pre-meeting directional trends.
-- **Activity:** `cr_get_activity_summary` = financial transactions (`cr_transactions`: trades, dividends, TLH, fees); `mp_get_recent_activity` = CRM calls, emails, and meetings.
-- **Drift / Allocation:** `cr_get_allocation_overview` = report breakdown + charts; `rebal_analyze_portfolio_drift` = drift calculation for generating trades; `mp_get_allocation_drift_insights` = meeting talking points.
-- **Market News / Commentary:** `cr_get_market_commentary` = 3-paragraph quarterly report narrative; `cia_fetch_critical_events` = high-severity shock events (Perplexity); `mr_get_sector_overview` = deep research primer; `mn_summarize_sector_news` = daily morning briefing.
-- **Document Export:** `cr_render_report_pdf` = Client Report PDF (`wkhtmltopdf`); `mr_export_research_docs` = Market Research `.docx`/`.pptx`.
-
-## 4. Two-Stage Routing Contract (`wa-gcp-backend/assist/router.py`)
-- **Direct Module UI Routes (`<module>/router.py`):** Call the specific MCP tool directly over `/mcp/<module>` without LLM routing.
-- **Global Chat (`POST /assist/chat`):**
-  - **Stage 1:** `_classify_intent()` classifies user message into 1–2 modules (`meeting_prep`, `client_report`, `market_research`, `client_impact`, `portfolio_rebalance`, `client_monitor`, `morning_notes`, `unknown`).
-  - **Stage 2:** Connects ONLY to the selected module's `/mcp/<module>` endpoint (loading ~5–13 tools, never all 53) and invokes either a granular sub-tool or the parent tool.
+## 3. Companion Backend Registry Catalog (`registry/catalog/<module>.json`)
+For every module implemented in `wa-gcp-mcp`, generate its matching `registry/catalog/<module>.json` matching `wa-gcp-backend/registry/schemas.py` (`ToolEntry`):
+- Required top-level keys: `source`, `mcp_url_env`, `mcp_path` (`/mcp/<module>`), `domain` (`"wealth_management"`), `tools[]`.
+- Required per-tool keys: `name`, `category` (`"mcp_tool"`), `label`, `description`, `capability_tags`, `input_schema`, `output_schema`, `composable_with`, `depends_on`, `latency_tier` (`low|medium|high`), `subsumes`, `contained_in`, `domain`, `requires_oauth`.
+- **Parent tools** MUST list all granular sub-tools in `subsumes`. **Granular tools** MUST list their parent tool in `contained_in`.
